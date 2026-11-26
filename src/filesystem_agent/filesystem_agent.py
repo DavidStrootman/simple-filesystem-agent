@@ -2,8 +2,9 @@ import logging
 import os
 from typing import Literal
 
-from anthropic import Anthropic
+from anthropic import AsyncAnthropic
 from anthropic.types import (
+    AssistantMessageParam,
     Message,
     MessageParam,
     StopReason,
@@ -11,6 +12,7 @@ from anthropic.types import (
     ThinkingBlock,
     ToolResultBlockParam,
     ToolUseBlock,
+    UserMessageParam,
 )
 
 from src.filesystem_agent import claude_api
@@ -41,24 +43,24 @@ def _log_system_message(message: str, level: int = logging.DEBUG) -> None:
 
 class FilesystemAgent:
     def __init__(self):
-        self.client = Anthropic(
+        self.client = AsyncAnthropic(
             api_key=os.environ.get("ANTHROPIC_API_KEY"),
         )
 
-    def ask(self):
+    async def ask(self):
         message_history: list[MessageParam] = []
         _log_system_message("Filesystem agent started. Starting conversation.")
         while True:
-            question = input("Enter your question or type 'exit' to quit: ")
-            if question.lower() == "exit":
+            question = input("Enter your question or type 'exit', 'quit', 'q' to quit: ")
+            if question.lower() in ["exit", "quit", "q"]:
                 _log_system_message("Exiting conversation.")
                 break
             print(f"Question: {question}")
-            message_history.append(MessageParam(content=question, role="user"))
-            message_history: list[MessageParam] = self._message_loop(message_history)
+            message_history.append(UserMessageParam(content=question, role="user"))
+            message_history: list[MessageParam] = await self._message_loop(message_history)
             _log_system_message("Response completed. Waiting for next question.")
 
-    def _message_loop(self, message_history: list[MessageParam]) -> list[MessageParam]:
+    async def _message_loop(self, message_history: list[MessageParam]) -> list[MessageParam]:
         # Every caller passes through here before the first API call, so this
         # is the one place a pending user question always gets logged.
         if message_history and message_history[-1]["role"] == "user":
@@ -68,9 +70,10 @@ class FilesystemAgent:
 
         done = False
         while not done:
-            message_resp: Message = claude_api.create_message(
+            message_resp: Message = await claude_api.create_message(
                 self.client,
                 prev_built_message=message_history,
+                on_text=_print_message_delta,
                 tool_schemas=tool_schemas,
             )
 
@@ -85,7 +88,7 @@ class FilesystemAgent:
         stop_reason: StopReason | None = message_resp.stop_reason
 
         message_params: list[MessageParam] = [
-            MessageParam(role="assistant", content=message_resp.content)
+            AssistantMessageParam(role="assistant", content=message_resp.content)
         ]
         match stop_reason:
             case "end_turn":
@@ -95,6 +98,7 @@ class FilesystemAgent:
                 )
                 _log_agent_message("Stop reason: End of response")
                 end_of_turn = True
+                print()
             case "max_tokens":
                 message_params = self.handle_content_blocks(
                     message_resp, message_params
@@ -165,7 +169,7 @@ class FilesystemAgent:
                         f"Unexpected content type {type(block)}. Implement before continuing"
                     )
         if tool_result_params:
-            message_params.append(MessageParam(role="user", content=tool_result_params))
+            message_params.append(UserMessageParam(role="user", content=tool_result_params))
         return message_params
 
 
@@ -183,9 +187,11 @@ class BlockHandler:
 
     @staticmethod
     def handle_text_block(block: TextBlock):
-        print(block.text)
         _log_agent_message(f"Message: {block.text}", level=logging.INFO)
 
     @staticmethod
     def handle_thinking_block(block: ThinkingBlock):
         _log_agent_message(f"Thought: {block.thinking}", level=logging.INFO)
+
+def _print_message_delta(delta: str):
+    print(delta, end="", flush=True)

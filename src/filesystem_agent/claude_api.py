@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from anthropic import (
     AnthropicError,
     APIConnectionError,
@@ -5,6 +7,7 @@ from anthropic import (
     BadRequestError,
     ConflictError,
     InternalServerError,
+    MessageStream,
     NotFoundError,
     PermissionDeniedError,
     RateLimitError,
@@ -21,9 +24,10 @@ from anthropic.types import (
 import config
 
 
-def create_message(
+async def create_message(
     client,
     prev_built_message: list[MessageParam],
+    on_text: Callable[[str], None],
     tool_schemas: list[ToolParam] | None = None,
 ):
     tool_choice: ToolChoiceParam = ToolChoiceNoneParam(type="none")
@@ -34,14 +38,18 @@ def create_message(
         )
         tools = tool_schemas
     try:
-        return client.messages.create(
+        async with client.messages.stream(
             max_tokens=config.max_tokens,
             messages=prev_built_message,
             model=config.default_model,
             thinking=config.thinking_level,
             tool_choice=tool_choice,
             tools=tools,
-        )
+        ) as stream:
+            async for text in stream.text_stream:
+                on_text(text)
+            return await stream.get_final_message()
+
     except BadRequestError as e:
         # 400 — malformed request (bad params, bad tool schema). Not retryable; fix the call.
         e.add_note(

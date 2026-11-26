@@ -246,7 +246,7 @@ def dispatch(name: str, **kwargs) -> tuple[str, bool]:
         # FileNotFoundError, PermissionError, IsADirectoryError, etc. from
         # the actual filesystem call.
         return f"Error accessing path for tool '{name}': {e}", True
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         # Catch-all so a tool bug still surfaces as a tool_result instead
         # of crashing the whole loop.
         return f"Unexpected error running tool '{name}': {e}", True

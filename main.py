@@ -1,3 +1,5 @@
+import asyncio
+
 from dotenv import load_dotenv
 
 from logging_config import setup_logging
@@ -12,7 +14,7 @@ def main() -> None:
         raise RuntimeError("Environment variables file `.env` not found.")
 
     agent = FilesystemAgent()
-    agent.ask()
+    asyncio.run(agent.ask())
 
 
 if __name__ == "__main__":
