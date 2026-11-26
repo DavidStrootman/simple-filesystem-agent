@@ -7,12 +7,12 @@ from anthropic import (
     BadRequestError,
     ConflictError,
     InternalServerError,
-    MessageStream,
     NotFoundError,
     PermissionDeniedError,
     RateLimitError,
     UnprocessableEntityError,
 )
+from anthropic.lib.streaming import MessageStreamEvent
 from anthropic.types import (
     MessageParam,
     ToolChoiceAutoParam,
@@ -27,7 +27,7 @@ import config
 async def create_message(
     client,
     prev_built_message: list[MessageParam],
-    on_text: Callable[[str], None],
+    on_event: Callable[[MessageStreamEvent], None],
     tool_schemas: list[ToolParam] | None = None,
 ):
     tool_choice: ToolChoiceParam = ToolChoiceNoneParam(type="none")
@@ -46,8 +46,8 @@ async def create_message(
             tool_choice=tool_choice,
             tools=tools,
         ) as stream:
-            async for text in stream.text_stream:
-                on_text(text)
+            async for event in stream:
+                on_event(event)
             return await stream.get_final_message()
 
     except BadRequestError as e:

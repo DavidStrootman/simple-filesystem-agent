@@ -3,6 +3,12 @@ import os
 from typing import Literal
 
 from anthropic import AsyncAnthropic
+from anthropic.lib.streaming import MessageStreamEvent
+from anthropic.lib.streaming._types import (
+    ParsedContentBlockStopEvent,
+    TextEvent,
+    ThinkingEvent,
+)
 from anthropic.types import (
     AssistantMessageParam,
     Message,
@@ -68,12 +74,13 @@ class FilesystemAgent:
             if isinstance(pending, str):
                 _log_user_message(f"Question: {pending}", level=logging.INFO)
 
+        event_renderer = EventRenderer(render_thoughts=False)
         done = False
         while not done:
             message_resp: Message = await claude_api.create_message(
                 self.client,
                 prev_built_message=message_history,
-                on_text=_print_message_delta,
+                on_event=event_renderer.render_event,
                 tool_schemas=tool_schemas,
             )
 
@@ -193,5 +200,26 @@ class BlockHandler:
     def handle_thinking_block(block: ThinkingBlock):
         _log_agent_message(f"Thought: {block.thinking}", level=logging.INFO)
 
-def _print_message_delta(delta: str):
-    print(delta, end="", flush=True)
+
+class EventRenderer:
+    def __init__(self, render_thoughts: bool = False):
+        self.render_thoughts = render_thoughts
+
+    def render_event(self, event: MessageStreamEvent):
+        """
+        Handle any event that should be rendered.
+        """
+
+        match event:
+            case ThinkingEvent(thinking=thinking):
+                if self.render_thoughts:
+                    print(thinking, end="", flush=True)
+            case TextEvent(text=text):
+                print(text, end="", flush=True)
+            case ParsedContentBlockStopEvent(content_block=content_block):
+                match content_block.type:
+                    case "thinking" | "text":
+                        if self.render_thoughts:
+                            print()
+                    case "tool_use":
+                        print(f"[using {content_block.name}]")
